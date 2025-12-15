@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Spotify статистика</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css">
+    <script src="https://cdn.plot.ly/plotly-2.26.0.min.js"></script>
+    <style>
+        body { background-color: #121212; color: #f4f4f4; }
+        main { padding: 1rem; }
+        .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 1rem; }
+        .card { background: #1f1f1f; padding: 1rem; border-radius: 12px; text-align: center; }
+        .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.5rem; }
+        .chart { background: #1f1f1f; border-radius: 12px; padding: 1rem; }
+        table { width: 100%; }
+        th, td { color: #f4f4f4; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>Твоя статистика Spotify</h1>
+    <p>Если данные не загрузились, вернись в бота и отправь архив ещё раз.</p>
+    <section class="summary-grid" id="summary"></section>
+    <section class="charts" id="charts"></section>
+    <section>
+        <h2>Топ треков</h2>
+        <table>
+            <thead>
+            <tr><th>#</th><th>Трек</th><th>Минуты</th></tr>
+            </thead>
+            <tbody id="top-tracks"></tbody>
+        </table>
+    </section>
+    <section>
+        <h2>Топ артистов</h2>
+        <table>
+            <thead>
+            <tr><th>#</th><th>Артист</th><th>Минуты</th></tr>
+            </thead>
+            <tbody id="top-artists"></tbody>
+        </table>
+    </section>
+</main>
+<script>
+    const tg = window.Telegram?.WebApp;
+    const userId = tg?.initDataUnsafe?.user?.id;
+
+    if (tg) {
+        tg.expand();
+        tg.MainButton.hide();
+        tg.ready();
+    }
+
+    async function fetchAnalytics() {
+        if (!userId) {
+            renderError('Не удалось определить пользователя. Открой мини-приложение из чата с ботом.');
+            return;
+        }
+        try {
+            const response = await fetch(`/api/users/${userId}/analytics`);
+            if (!response.ok) {
+                const error = await response.json();
+                throw new Error(error.detail || 'Неизвестная ошибка');
+            }
+            const data = await response.json();
+            renderSummary(data.summary);
+            renderCharts(data.charts);
+            renderTables(data.tables);
+        } catch (error) {
+            renderError(error.message);
+        }
+    }
+
+    function renderSummary(summary) {
+        const container = document.getElementById('summary');
+        container.innerHTML = '';
+        const items = [
+            { label: 'Всего прослушиваний', value: summary.total_streams },
+            { label: 'Минуты', value: summary.total_minutes },
+            { label: 'Уникальных треков', value: summary.unique_tracks },
+            { label: 'Уникальных артистов', value: summary.unique_artists },
+        ];
+        for (const item of items) {
+            const card = document.createElement('div');
+            card.className = 'card';
+            card.innerHTML = `<h3>${item.value}</h3><p>${item.label}</p>`;
+            container.appendChild(card);
+        }
+    }
+
+    function renderCharts(charts) {
+        const container = document.getElementById('charts');
+        container.innerHTML = '';
+        for (const [key, figure] of Object.entries(charts || {})) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'chart';
+            wrapper.id = `chart-${key}`;
+            container.appendChild(wrapper);
+            Plotly.newPlot(wrapper, figure.data, figure.layout, {displayModeBar: false, responsive: true});
+        }
+    }
+
+    function renderTables(tables) {
+        renderTable('top-tracks', tables?.top_tracks || [], (row) => `${row.track_name}`);
+        renderTable('top-artists', tables?.top_artists || [], (row) => `${row.artist_name}`);
+    }
+
+    function renderTable(id, rows, getName) {
+        const container = document.getElementById(id);
+        container.innerHTML = '';
+        rows.forEach((row, index) => {
+            const tr = document.createElement('tr');
+            tr.innerHTML = `<td>${index + 1}</td><td>${getName(row)}</td><td>${row.minutes_played.toFixed(1)}</td>`;
+            container.appendChild(tr);
+        });
+    }
+
+    function renderError(message) {
+        document.getElementById('summary').innerHTML = `<div class="card"><h3>⚠️</h3><p>${message}</p></div>`;
+        document.getElementById('charts').innerHTML = '';
+        document.getElementById('top-tracks').innerHTML = '';
+        document.getElementById('top-artists').innerHTML = '';
+    }
+
+    fetchAnalytics();
+</script>
+</body>
+</html>
